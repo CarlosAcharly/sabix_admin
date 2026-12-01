@@ -61,11 +61,8 @@
           </v-card-title>
           <v-divider />
           <v-card-text>
-            <div style="height: 300px;" class="d-flex align-center justify-center">
-              <div class="text-center">
-                <v-icon icon="mdi-chart-line" size="48" color="#6C3CE1" opacity="0.3" />
-                <p class="text-medium-emphasis mt-2">Gráfico de ventas en desarrollo</p>
-              </div>
+            <div style="height: 300px;">
+              <canvas ref="salesChartCanvas" />
             </div>
           </v-card-text>
         </v-card>
@@ -78,11 +75,8 @@
           </v-card-title>
           <v-divider />
           <v-card-text>
-            <div style="height: 300px;" class="d-flex align-center justify-center">
-              <div class="text-center">
-                <v-icon icon="mdi-chart-pie" size="48" color="#6C3CE1" opacity="0.3" />
-                <p class="text-medium-emphasis mt-2">Gráfico en desarrollo</p>
-              </div>
+            <div style="height: 300px;">
+              <canvas ref="usersChartCanvas" />
             </div>
           </v-card-text>
         </v-card>
@@ -92,12 +86,21 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import Chart from 'chart.js/auto'
 import { useUsersStore } from '@/stores/users'
+import { useOrdersStore } from '@/stores/orders'
+import { useToast } from 'vue-toastification'
 
 const usersStore = useUsersStore()
+const ordersStore = useOrdersStore()
+const toast = useToast()
 const loading = ref(false)
 const chartPeriod = ref('week')
+const salesChartCanvas = ref(null)
+const usersChartCanvas = ref(null)
+let salesChart = null
+let usersChart = null
 
 const periods = [
   { title: 'Semana', value: 'week' },
@@ -112,28 +115,195 @@ const metrics = ref([
   { title: 'Repartidores Activos', value: '0', icon: 'mdi-truck-delivery', trend: 0 },
 ])
 
+const numberValue = (value) => {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+const formatCurrency = (value) => {
+  return new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: 'MXN',
+    maximumFractionDigits: 0,
+  }).format(numberValue(value))
+}
+
+const trendValue = (value) => numberValue(value) || 0
+
+const buildCharts = () => {
+  const orderStats = ordersStore.stats || {}
+  const userStats = usersStore.stats || {}
+
+  const salesData = Array.isArray(orderStats.orders_by_day)
+    ? orderStats.orders_by_day
+    : []
+
+  const salesLabels = salesData.map(item =>
+    item.day
+      ? new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short' })
+        .format(new Date(`${item.day}T00:00:00`))
+      : item.label || item.period || ''
+  )
+  const salesOrders = salesData.map(item => numberValue(item.count ?? item.orders))
+  const salesRevenue = salesData.map(item =>
+    numberValue(item.total_revenue ?? item.revenue)
+  )
+
+  if (salesChart) salesChart.destroy()
+  if (salesChartCanvas.value) {
+    salesChart = new Chart(salesChartCanvas.value, {
+      type: 'bar',
+      data: {
+        labels: salesLabels,
+        datasets: [
+          {
+            type: 'bar',
+            label: 'Pedidos',
+            data: salesOrders,
+            backgroundColor: 'rgba(108, 60, 225, 0.16)',
+            borderColor: '#6C3CE1',
+            borderWidth: 2,
+            borderRadius: 8,
+            yAxisID: 'yOrders',
+          },
+          {
+            type: 'line',
+            label: 'Ingresos',
+            data: salesRevenue,
+            borderColor: '#22C55E',
+            backgroundColor: 'rgba(34, 197, 94, 0.12)',
+            tension: 0.35,
+            fill: true,
+            yAxisID: 'yRevenue',
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'bottom' },
+        },
+        scales: {
+          yOrders: {
+            beginAtZero: true,
+            position: 'left',
+            ticks: { precision: 0 },
+            grid: { color: 'rgba(45, 55, 72, 0.06)' },
+          },
+          yRevenue: {
+            beginAtZero: true,
+            position: 'right',
+            grid: { display: false },
+            ticks: {
+              callback: (value) => `$${numberValue(value).toLocaleString('es-MX')}`,
+            },
+          },
+        },
+      },
+    })
+  }
+
+  const userDistribution = [
+    numberValue(userStats.total_clients),
+    numberValue(userStats.total_restaurants),
+    numberValue(userStats.total_deliveries),
+    numberValue(userStats.total_admins),
+  ]
+
+  if (usersChart) usersChart.destroy()
+  if (usersChartCanvas.value) {
+    usersChart = new Chart(usersChartCanvas.value, {
+      type: 'doughnut',
+      data: {
+        labels: ['Clientes', 'Restaurantes', 'Repartidores', 'Administradores'],
+        datasets: [{
+          data: userDistribution,
+          backgroundColor: ['#6C3CE1', '#22C55E', '#F59E0B', '#3B82F6'],
+          borderWidth: 0,
+          hoverOffset: 6,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '68%',
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { usePointStyle: true, padding: 16 },
+          },
+        },
+      },
+    })
+  }
+}
+
 const refreshData = async () => {
   loading.value = true
   try {
-    const result = await usersStore.fetchAdminStats()
-    if (result.success) {
-      const stats = result.stats
-      metrics.value = [
-        { title: 'Usuarios Totales', value: stats.total_users || 0, icon: 'mdi-account-multiple', trend: 5 },
-        { title: 'Pedidos Hoy', value: stats.today_orders || 0, icon: 'mdi-cart', trend: 8 },
-        { title: 'Ingresos del Mes', value: `$${stats.monthly_revenue || 0}`, icon: 'mdi-currency-usd', trend: -2 },
-        { title: 'Repartidores Activos', value: stats.active_deliveries || 0, icon: 'mdi-truck-delivery', trend: 15 },
-      ]
+    const [userResult, orderResult] = await Promise.all([
+      usersStore.fetchAdminStats(),
+      ordersStore.fetchAdminStats({ period: chartPeriod.value }),
+    ])
+
+    if (!userResult.success && !orderResult.success) {
+      toast.error('No fue posible cargar los datos del dashboard')
+      return
     }
+
+    const stats = userResult.stats || usersStore.stats
+    const orderStats = orderResult.stats || ordersStore.stats
+
+    metrics.value = [
+      {
+        title: 'Usuarios Totales',
+        value: numberValue(stats.total_users).toLocaleString('es-MX'),
+        icon: 'mdi-account-multiple',
+        trend: trendValue(stats.users_growth),
+      },
+      {
+        title: 'Pedidos Hoy',
+        value: numberValue(stats.today_orders || orderStats.today_orders).toLocaleString('es-MX'),
+        icon: 'mdi-cart',
+        trend: trendValue(stats.orders_growth || orderStats.orders_growth),
+      },
+      {
+        title: 'Ingresos del Mes',
+        value: formatCurrency(stats.monthly_revenue ?? orderStats.total_revenue),
+        icon: 'mdi-currency-usd',
+        trend: trendValue(stats.revenue_growth || orderStats.revenue_growth),
+      },
+      {
+        title: 'Repartidores Activos',
+        value: numberValue(stats.active_deliveries).toLocaleString('es-MX'),
+        icon: 'mdi-truck-delivery',
+        trend: trendValue(stats.deliveries_growth),
+      },
+    ]
+
+    await nextTick()
+    buildCharts()
   } catch (error) {
     console.error('Error al cargar estadísticas:', error)
+    toast.error('Ocurrió un error al actualizar el dashboard')
   } finally {
     loading.value = false
   }
 }
 
+watch(chartPeriod, () => {
+  refreshData()
+})
+
 onMounted(() => {
   refreshData()
+})
+
+onBeforeUnmount(() => {
+  if (salesChart) salesChart.destroy()
+  if (usersChart) usersChart.destroy()
 })
 </script>
 
