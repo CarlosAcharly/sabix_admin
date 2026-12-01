@@ -1,0 +1,37 @@
+{
+  "name": "delivery-admin-platform",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build:prod": "vite build --mode production"
+  },
+  "dependencies": {
+    "@mdi/font": "^7.2.96",
+    "@vue-leaflet/vue-leaflet": "^0.10.1",
+    "@vueuse/core": "^10.4.1",
+    "axios": "^1.21.0",
+    "chart.js": "^4.4.0",
+    "file-saver": "^2.0.5",
+    "html2canvas": "^1.4.1",
+    "leaflet": "^1.9.4",
+    "pinia": "^2.1.6",
+    "vee-validate": "^4.10.4",
+    "vue": "^3.5.42",
+    "vue-chart-3": "^3.1.8",
+    "vue-echarts": "^6.5.5",
+    "vue-router": "^4.2.4",
+    "vue-toastification": "^2.0.0-rc.5",
+    "vuetify": "^3.3.14",
+    "yup": "^1.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^4.2.3",
+    "eslint": "^8.45.0",
+    "eslint-plugin-vue": "^9.15.1",
+    "sass": "^1.64.1",
+    "vite": "^4.4.5"
+  }
+}
